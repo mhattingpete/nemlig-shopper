@@ -192,13 +192,30 @@ class NemligAPI:
             NemligAPIError: If login fails
         """
         url = f"{API_BASE_URL}/login"
-        payload = {"Username": username, "Password": password}
+        # Match the website's login defaults: preserve products in the account
+        # basket even when this command starts with a fresh HTTP session.
+        payload = {
+            "Username": username,
+            "Password": password,
+            "CheckForExistingProducts": True,
+            "DoMerge": True,
+            "AppInstalled": False,
+            "SaveExistingBasket": False,
+        }
 
         try:
             response = self.client.post(url, json=payload)
             response.raise_for_status()
 
             data = response.json()
+            # A redirect alone does not mean the basket merge succeeded. Do not
+            # retry by discarding products when the website needs a user choice.
+            if data.get("MergeSuccessful") is False:
+                self._logged_in = False
+                raise NemligAPIError(
+                    "Login requires a basket merge decision. "
+                    "Please resolve it on https://www.nemlig.com before retrying."
+                )
             # Successful login returns RedirectUrl, failed returns ErrorCode
             if data.get("RedirectUrl") or data.get("MergeSuccessful"):
                 self._logged_in = True
